@@ -76,3 +76,33 @@ test("CSV parse and serialise round trip", () => {
   const csv = L.toCSV([{ Subject: "A,B", Status: "Open" }], ["Subject", "Status"]);
   assert.match(csv, /"A,B"/);
 });
+
+test("validation findings preserve row, field and message when written to CSV", () => {
+  const badDate = 'not a "date",\nplease check';
+  const errors = L.validateRows([
+    { _row: 3, Subject: "", "Requester Email": "operator@example.test", "Created At": badDate },
+    { _row: 5, Subject: "Example", "Requester Email": "bad\remail" },
+  ], "zendesk-to-freshdesk");
+
+  assert.equal(L.toCSV(errors, ["row", "field", "message"]),
+    'row,field,message\n' +
+    '3,Subject,Missing required field: Subject\n' +
+    '3,Created At,"Bad date: not a ""date"",\nplease check"\n' +
+    '5,Requester Email,"Bad email: bad\remail"\n');
+});
+
+test("validation report uses generated row numbers even when the CSV has a _row field", () => {
+  const source = L.parseCSVText(
+    'Subject,Requester Email,_row\n,first@example.test,99\n,second@example.test,=1+1');
+  const preset = "zendesk-to-freshdesk";
+  const mapped = L.mapRows(source, preset);
+  const findings = L.validateRows(mapped, preset);
+  assert.equal(L.toCSV(findings, ["row", "field", "message"]),
+    "row,field,message\n" +
+    "2,Subject,Missing required field: Subject\n" +
+    "3,Subject,Missing required field: Subject\n");
+  assert.deepEqual(source.map((row) => row._row), ["99", "=1+1"]);
+  const references = L.mapRows(source, preset, { columns: { _row: "Source Reference" } });
+  assert.deepEqual(references.map((row) => row["Source Reference"]), ["99", "=1+1"]);
+  assert.equal(L.validateRows(L.mapRows(source.slice(1), preset), preset)[0].row, 3);
+});

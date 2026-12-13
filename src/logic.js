@@ -1,6 +1,8 @@
 "use strict";
 // Helpdesk Export Mapper core logic: pure functions, no DOM, no fetch.
 
+const SOURCE_ROW = Symbol("source row");
+
 function parseCSVText(text) {
   const rows = []; let row = [], field = "", inQ = false;
   const s = String(text || "");
@@ -16,14 +18,14 @@ function parseCSVText(text) {
   if (!rows.length) return [];
   const headers = rows[0].map((h) => String(h).trim());
   return rows.slice(1).filter((r) => r.some((v) => String(v).trim() !== "")).map((r, idx) => {
-    const obj = { _row: idx + 2 };
+    const obj = { [SOURCE_ROW]: idx + 2 };
     headers.forEach((h, j) => { obj[h] = r[j] != null ? String(r[j]).trim() : ""; });
     return obj;
   });
 }
 
 function toCSV(rows, cols) {
-  const esc = (v) => { const t = String(v == null ? "" : v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const esc = (v) => { const t = String(v == null ? "" : v); return /[",\r\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const useCols = cols && cols.length ? cols : (rows.length ? Object.keys(rows[0]).filter((k) => k !== "_row") : []);
   return [useCols.join(",")].concat(rows.map((r) => useCols.map((c) => esc(r[c])).join(","))).join("\n") + "\n";
 }
@@ -119,9 +121,18 @@ function mapRow(row, presetKeyOrPreset, opts) {
   return out;
 }
 
+function sourceRowNumber(row) {
+  // Objects built by callers can still supply numeric _row metadata.
+  return row[SOURCE_ROW] ?? (Number.isSafeInteger(row._row) && row._row >= 2 ? row._row : undefined);
+}
+
 function mapRows(rows, presetKey, opts) {
   const preset = typeof presetKey === "string" ? PRESET_MAPS[presetKey] : presetKey;
-  return (rows || []).map((r) => { const mapped = mapRow(r, preset, opts); mapped._row = r._row; return mapped; });
+  return (rows || []).map((r) => {
+    const mapped = mapRow(r, preset, opts);
+    mapped[SOURCE_ROW] = sourceRowNumber(r);
+    return mapped;
+  });
 }
 
 function validateRows(rows, presetKeyOrPreset) {
@@ -129,7 +140,7 @@ function validateRows(rows, presetKeyOrPreset) {
   const required = (preset && preset.required) || [];
   const errors = [];
   (rows || []).forEach((r, i) => {
-    const rowNum = r._row || i + 2;
+    const rowNum = sourceRowNumber(r) ?? i + 2;
     required.forEach((f) => { if (!String(r[f] || "").trim()) errors.push({ row: rowNum, field: f, message: "Missing required field: " + f }); });
     Object.keys(r).forEach((k) => {
       if (k === "_row") return;

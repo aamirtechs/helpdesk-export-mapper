@@ -44,6 +44,7 @@
 <p class="privacy">Runs 100% in your browser. Your files never leave this device.</p>
 <button class="btn-run" id="run">Map and validate</button>
 <button class="btn-sec" id="expCsv" disabled>Export mapped CSV</button>
+<button class="btn-sec" id="expErrors" disabled>Export validation report CSV</button>
 <button class="btn-sec" id="expMap" disabled>Export mapping JSON</button>
 <div class="msg" id="msg" role="status"></div>
 <div id="results"></div>
@@ -54,7 +55,7 @@
 <li>Pick a preset map: Zendesk to Freshdesk, Zendesk to Intercom, or Freshdesk to Zendesk.</li>
 <li>Values are transformed too: status and priority vocabularies are translated, dates are reformatted from any common export format, and tags are re-joined with your separator.</li>
 <li>Preview the first rows in the target format before you export anything.</li>
-<li>A row validation report flags missing required fields, bad emails and bad dates before the target platform rejects the file.</li>
+<li>A downloadable validation report flags missing required fields, bad emails and bad dates before the target platform rejects the file.</li>
 <li>Export the import-ready CSV plus a mapping JSON you can reuse on the next migration.</li>
 </ul>
 </section>
@@ -71,17 +72,27 @@ $("file").addEventListener("change",async(e)=>{if(e.target.files[0])$("paste").v
 $("sample").addEventListener("click",()=>{$("paste").value="Ticket ID,Subject,Description,Status,Priority,Requester Email,Requester Name,Assignee Email,Tags,Created At,Updated At\n42,Cannot log in,Help please,solved,normal,user@example.com,Ana Example,agent@example.com,\"login, urgent\",01/05/2026,2026-01-06\n43,Billing question,Refund please,open,high,bad-email,Ana Example,agent@example.com,billing,2026-01-07,2026-01-07";});
 $("run").addEventListener("click",()=>{
  const rows=HelpdeskExportMapper.parseCSVText($("paste").value);
- if(!rows.length){$("msg").textContent="Paste or load a CSV first.";return;}
+ if (!rows.length) {
+  errors = [];
+  $("expErrors").disabled = true;
+  $("msg").textContent = "Paste or load a CSV first.";
+  return;
+ }
  const preset=$("preset").value;const opts={dateFormat:$("dateFmt").value,tagSeparator:$("tagSep").value};
  mapped=HelpdeskExportMapper.mapRows(rows,preset,opts);errors=HelpdeskExportMapper.validateRows(mapped,preset);
  const cols=Object.keys(mapped[0]).filter(k=>k!=="_row");
  let h="<h3>Preview (first 10 of "+mapped.length+" rows)</h3><table><tr>"+cols.map(c=>"<th>"+esc(c)+"</th>").join("")+"</tr>"+mapped.slice(0,10).map(r=>"<tr>"+cols.map(c=>"<td>"+esc(r[c])+"</td>").join("")+"</tr>").join("")+"</table>";
  h+="<h3>Validation: "+errors.length+" issue(s)</h3>"+(errors.length?"<table><tr><th>Row</th><th>Field</th><th>Issue</th></tr>"+errors.slice(0,50).map(e=>"<tr><td>"+e.row+"</td><td>"+esc(e.field)+"</td><td>"+esc(e.message)+"</td></tr>").join("")+"</table>":"<p>No missing required fields, bad emails or bad dates found.</p>");
  $("results").innerHTML=h;$("expCsv").disabled=false;$("expMap").disabled=false;
+ $("expErrors").disabled = errors.length === 0;
  $("msg").textContent="Mapped "+mapped.length+" rows with the "+HelpdeskExportMapper.PRESET_MAPS[preset].label+" preset. "+errors.length+" validation issue(s).";
 });
 function dl(name,text,type){const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:type||"text/csv"}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);}
 $("expCsv").addEventListener("click",()=>{const cols=Object.keys(mapped[0]).filter(k=>k!=="_row");dl("mapped-tickets.csv",HelpdeskExportMapper.toCSV(mapped,cols));});
+$("expErrors").addEventListener("click", () => {
+ const csv = HelpdeskExportMapper.toCSV(errors, ["row", "field", "message"]);
+ dl("validation-report.csv", csv);
+});
 $("expMap").addEventListener("click",()=>dl("mapping.json",HelpdeskExportMapper.exportMappingJSON($("preset").value,{dateFormat:$("dateFmt").value,tagSeparator:$("tagSep").value}),"application/json"));
 </script>
 </body>
